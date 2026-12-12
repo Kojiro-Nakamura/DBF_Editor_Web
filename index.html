@@ -4,120 +4,210 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google" content="notranslate">
+    <meta name="description" content="DBFファイルをブラウザ上で直接編集・保存できるオフライン対応のWebエディタ">
+    <meta name="theme-color" content="#ffffff" id="themeColorMeta">
     <title>DBF Editor Web</title>
     <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+    <script>
+        (function () {
+            try {
+                var savedTheme = localStorage.getItem('dbf-editor-theme') || 'light';
+                var theme = savedTheme === 'dark' ? 'dark' : 'light';
+                document.documentElement.dataset.theme = theme;
+                var meta = document.getElementById('themeColorMeta');
+                if (meta) {
+                    meta.setAttribute('content', theme === 'dark' ? '#111827' : '#ffffff');
+                }
+            } catch (e) {
+                document.documentElement.dataset.theme = 'light';
+            }
+        })();
+    </script>
     <link rel="stylesheet" href="/src/style.css">
 </head>
-<body class="h-screen w-screen flex flex-col bg-gray-50 text-gray-800">
+<body class="h-screen w-screen flex flex-col antialiased selection:bg-blue-500/20">
 
-    <!-- ヘッダー（保存・閉じるボタンをここに配置） -->
-    <header class="bg-blue-700 text-white px-6 py-3 shadow-md flex items-center z-10 shrink-0">
-        <div class="mr-8">
-            <h1 class="text-xl font-bold flex items-center">
-                <img src="/favicon.jpg" alt="Logo" class="w-8 h-8 mr-3 rounded-lg shadow-sm" style="width: 32px; height: 32px; object-fit: cover;">
-                DBF Editor <span class="text-xs font-normal ml-2 text-blue-200">v1.1.11</span>
+    <!-- ヘッダー -->
+    <header class="app-header">
+        <div class="flex items-center gap-3 sm:gap-4 min-w-0">
+            <h1 class="brand-title">
+                <img src="/favicon.jpg" alt="DBF Editor Logo" class="brand-logo">
+                <span class="tracking-tight">DBF Editor</span>
+                <span class="version-badge">v1.2.0</span>
             </h1>
-        </div>
-        <div id="actionButtons" class="flex space-x-3 items-center">
-            <!-- 1. プルダウン -->
-            <div class="bg-blue-800 rounded px-3 py-1 flex items-center text-sm shadow-inner">
-                <span class="material-icons text-sm mr-1">language</span>
-                <select id="encodingSelect" class="bg-transparent text-white outline-none font-bold cursor-pointer">
-                    <option value="932" class="text-gray-900 bg-white">Shift-JIS (日本語)</option>
-                    <option value="UTF8" class="text-gray-900 bg-white">UTF-8</option>
-                </select>
+
+            <div class="header-divider hidden sm:block" aria-hidden="true"></div>
+
+            <div id="actionButtons" class="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                <!-- 文字コード選択 -->
+                <div class="encoding-select-wrap">
+                    <span class="material-icons text-[16px] encoding-select-icon" aria-hidden="true">language</span>
+                    <select id="encodingSelect" aria-label="文字コード" class="encoding-select">
+                        <option value="932">Shift-JIS (日本語)</option>
+                        <option value="UTF8">UTF-8</option>
+                    </select>
+                    <span class="material-icons text-[16px] encoding-select-caret pointer-events-none" aria-hidden="true">expand_more</span>
+                </div>
+
+                <!-- 保存 -->
+                <button id="saveBtn" type="button" class="hidden btn-save">
+                    <span class="material-icons text-[17px]" aria-hidden="true">save</span>
+                    <span>保存</span>
+                </button>
+
+                <!-- ファイルを開く -->
+                <button id="headerOpenBtn" type="button" class="btn-secondary">
+                    <span class="material-icons text-[17px]" aria-hidden="true">folder_open</span>
+                    <span>ファイルを開く</span>
+                </button>
+
+                <!-- 閉じる -->
+                <button id="closeBtn" type="button" class="hidden btn-ghost">
+                    <span class="material-icons text-[17px]" aria-hidden="true">close</span>
+                    <span>閉じる</span>
+                </button>
             </div>
-            
-            <!-- 2. 保存 -->
-            <button id="saveBtn" class="hidden px-4 py-2 bg-green-500 hover:bg-green-600 rounded-md shadow text-sm font-bold transition-colors flex items-center">
-                <span class="material-icons text-sm mr-1">save</span>保存
-            </button>
+        </div>
 
-            <!-- 3. ファイルを開く -->
-            <button id="headerOpenBtn" class="px-4 py-2 bg-blue-600 hover:bg-blue-500 rounded-md shadow text-sm font-bold transition-colors flex items-center border border-blue-500">
-                <span class="material-icons text-sm mr-1">folder_open</span>ファイルを開く
-            </button>
+        <div class="flex items-center gap-2 shrink-0 ml-3">
+            <div id="currentFileBadge" class="hidden file-chip" title="現在開いているファイル">
+                <span class="material-icons text-[15px] file-chip-icon" aria-hidden="true">table_chart</span>
+                <span id="currentFileName" class="truncate max-w-[160px] sm:max-w-[240px]"></span>
+            </div>
 
-            <!-- 4. 閉じる -->
-            <button id="closeBtn" class="hidden px-4 py-2 bg-gray-500 hover:bg-gray-600 rounded-md shadow text-sm font-bold transition-colors flex items-center">
-                <span class="material-icons text-sm mr-1">close</span>閉じる
+            <button id="themeToggleBtn" type="button" class="btn-icon" title="テーマを切り替え" aria-label="ダークモードとライトモードを切り替え">
+                <span id="themeToggleIcon" class="material-icons text-[18px]" aria-hidden="true">dark_mode</span>
             </button>
         </div>
     </header>
 
     <!-- メインコンテンツ -->
-    <main class="flex-1 relative w-full h-full overflow-hidden">
-        
+    <main class="flex-1 relative w-full min-h-0 overflow-hidden">
+
         <!-- ファイルアップロード画面 -->
-        <div id="uploadSection" class="absolute inset-0 flex flex-col items-center justify-center p-6 bg-gray-50 z-0">
-            <div id="dropZone" class="w-full max-w-2xl p-12 border-4 border-dashed border-gray-300 rounded-2xl bg-white flex flex-col items-center justify-center text-center hover:border-blue-500 hover:bg-blue-50 transition-all cursor-pointer shadow-sm">
-                <span class="material-icons text-6xl text-gray-400 mb-4">upload_file</span>
-                <h2 class="text-2xl font-bold text-gray-700 mb-2">DBFファイルをドロップして開く</h2>
-                <p class="text-gray-500 mb-6">または、ここをクリックしてファイルを選択してください</p>
-                <div class="flex items-center space-x-2 text-sm text-gray-400 bg-gray-100 px-4 py-2 rounded-full">
-                    <span class="material-icons text-sm">info</span>
-                    <span>ファイルはブラウザ内で処理され、サーバーには送信されません</span>
+        <section id="uploadSection" class="upload-canvas absolute inset-0 flex flex-col items-center justify-center p-6 z-0">
+            <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="DBFファイルをドロップまたはクリックして選択">
+                <div class="drop-zone-icon">
+                    <span class="material-icons text-[34px]" aria-hidden="true">upload_file</span>
                 </div>
+                <h2 class="drop-zone-title">DBFファイルをドロップして開く</h2>
+                <p class="drop-zone-subtitle">ドラッグ＆ドロップ、またはクリックしてローカルの .dbf ファイルを選択</p>
+
+                <span class="drop-zone-cta">
+                    <span class="material-icons text-[18px]" aria-hidden="true">folder_open</span>
+                    <span>ファイルを選択</span>
+                </span>
+
+                <div class="drop-zone-meta">
+                    <div class="drop-zone-meta-item">
+                        <span class="material-icons text-[15px]" aria-hidden="true">lock</span>
+                        <span>ブラウザ内で完結・外部送信なし</span>
+                    </div>
+                    <div class="drop-zone-meta-item">
+                        <span class="material-icons text-[15px]" aria-hidden="true">offline_bolt</span>
+                        <span>オフライン対応</span>
+                    </div>
+                    <div class="drop-zone-meta-item">
+                        <span class="material-icons text-[15px]" aria-hidden="true">translate</span>
+                        <span>Shift-JIS / UTF-8</span>
+                    </div>
+                </div>
+
                 <input type="file" id="fileInput" accept=".dbf" class="hidden">
             </div>
-        </div>
+        </section>
 
         <!-- スプレッドシート画面 -->
-        <div id="editorSection" class="hidden absolute inset-0 bg-white z-0 flex flex-col">
-            
-            <!-- 入力バー (Formula Bar) -->
-            <div class="flex items-center bg-gray-50 border-b border-gray-300 px-3 py-1.5 shrink-0 shadow-sm z-10">
-                <div class="flex items-center justify-center w-12 h-7 bg-white border border-gray-300 rounded mr-3 text-gray-600 font-bold font-mono text-sm shadow-inner" id="selectedCellLabel">
-                    -
+        <section id="editorSection" class="hidden absolute inset-0 z-0 flex flex-col">
+
+            <!-- 統合ユーティリティ & 数式バー -->
+            <div class="formula-bar">
+                <div class="flex items-center gap-1 shrink-0">
+                    <button id="undoBtn" type="button" class="toolbar-icon-btn" disabled title="元に戻す (Ctrl+Z)" aria-label="元に戻す">
+                        <span class="material-icons text-[18px]" aria-hidden="true">undo</span>
+                    </button>
+                    <button id="redoBtn" type="button" class="toolbar-icon-btn" disabled title="やり直す (Ctrl+Y)" aria-label="やり直す">
+                        <span class="material-icons text-[18px]" aria-hidden="true">redo</span>
+                    </button>
                 </div>
-                <input type="text" id="formulaBar" class="flex-1 bg-white border border-gray-300 rounded px-3 py-1 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-mono text-sm shadow-inner" placeholder="セルを選択してください" disabled>
+
+                <div class="toolbar-divider" aria-hidden="true"></div>
+
+                <div id="selectedCellLabel" class="cell-address-pill" title="選択中のセル">—</div>
+
+                <input type="text" id="formulaBar" class="formula-input" placeholder="セルを選択して値を編集..." disabled aria-label="セル値入力バー">
             </div>
 
-            <div id="spreadsheet" class="w-full flex-1"></div>
+            <!-- スプレッドシート本体 -->
+            <div id="spreadsheet" class="spreadsheet-host w-full flex-1 min-h-0"></div>
 
             <!-- ステータスバー (Footer) -->
-            <div class="flex items-center justify-end bg-gray-100 border-t border-gray-300 px-4 py-1 shrink-0 text-xs text-gray-600 space-x-6 z-10 h-6">
-                <div class="hidden" id="statusAverage">平均: <span class="font-bold" id="statusAverageVal">0</span></div>
-                <div class="hidden" id="statusCount">データの個数: <span class="font-bold" id="statusCountVal">0</span></div>
-                <div class="hidden" id="statusSum">合計: <span class="font-bold" id="statusSumVal">0</span></div>
+            <footer class="status-bar">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span id="statusDimensions" class="tabular-nums font-medium"></span>
+                    <span class="status-dot" aria-hidden="true"></span>
+                    <span id="statusEncoding" class="font-medium">Shift-JIS</span>
+                </div>
+
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+                    <div class="hidden status-stat-chip" id="statusAverage">平均: <span class="status-stat-val" id="statusAverageVal">0</span></div>
+                    <div class="hidden status-stat-chip" id="statusCount">データの個数: <span class="status-stat-val" id="statusCountVal">0</span></div>
+                    <div class="hidden status-stat-chip" id="statusSum">合計: <span class="status-stat-val" id="statusSumVal">0</span></div>
+                </div>
+            </footer>
+        </section>
+
+        <!-- 編集中のグローバルドロップオーバーレイ -->
+        <div id="globalDropOverlay" class="hidden global-drop-overlay fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-6">
+            <div class="global-drop-card">
+                <div class="drop-zone-icon mb-4">
+                    <span class="material-icons text-[32px]" aria-hidden="true">file_upload</span>
+                </div>
+                <p class="global-drop-title">DBFファイルをドロップして開く</p>
+                <p class="global-drop-subtitle">現在の編集内容は確認後に切り替わります</p>
             </div>
         </div>
 
     </main>
 
     <!-- ローディング画面 -->
-    <div id="loading" class="hidden fixed inset-0 bg-white/80 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
-        <div class="animate-spin rounded-full h-16 w-16 border-4 border-blue-200 border-t-blue-600 mb-4"></div>
-        <p class="text-lg font-bold text-gray-700">処理中...</p>
+    <div id="loading" class="hidden loading-overlay fixed inset-0 z-50 flex items-center justify-center">
+        <div class="loading-card">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="loading-text">処理中...</p>
+        </div>
     </div>
 
     <!-- カスタムモーダル (alert, confirm, promptの代わり) -->
-    <div id="customModal" class="hidden fixed inset-0 modal-overlay z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
-        <div id="modalContent" class="bg-white rounded-xl shadow-2xl p-6 max-w-md w-full mx-4 transform scale-95 transition-transform duration-200">
-            <h3 id="modalTitle" class="text-xl font-bold text-gray-800 mb-2">確認</h3>
-            <p id="modalMessage" class="text-gray-600 mb-4 whitespace-pre-wrap"></p>
-            
+    <div id="customModal" class="hidden modal-overlay fixed inset-0 z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
+        <div id="modalContent" class="modal-card max-w-md w-full mx-4 transform scale-95 transition-transform duration-200" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+            <h3 id="modalTitle" class="modal-title">確認</h3>
+            <p id="modalMessage" class="modal-message whitespace-pre-wrap"></p>
+
             <!-- Prompt用入力欄 -->
-            <input type="text" id="modalInput" class="hidden w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 mb-6" autocomplete="off">
-            
-            <div class="flex justify-end space-x-3 mt-2">
-                <button id="modalCancel" class="px-4 py-2 rounded-md font-medium text-gray-700 hover:bg-gray-100 transition-colors">キャンセル</button>
-                <button id="modalConfirm" class="px-4 py-2 rounded-md font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm">OK</button>
+            <input type="text" id="modalInput" class="hidden modal-input mb-6" autocomplete="off">
+
+            <div class="flex justify-end gap-2.5 mt-2">
+                <button id="modalCancel" type="button" class="btn-ghost">キャンセル</button>
+                <button id="modalConfirm" type="button" class="btn-primary">OK</button>
             </div>
         </div>
     </div>
 
     <!-- エンコーディング選択モーダル -->
-    <div id="encodingModal" class="hidden fixed inset-0 modal-overlay z-50 flex items-center justify-center opacity-0 transition-opacity duration-200 bg-black/40 backdrop-blur-sm">
-        <div id="encodingModalContent" class="bg-white rounded-xl shadow-2xl p-6 max-w-sm w-full mx-4 transform scale-95 transition-transform duration-200">
-            <h3 class="text-xl font-bold text-gray-800 mb-2">文字コードの選択</h3>
-            <p class="text-gray-600 mb-6 text-sm">開くファイルの文字コードを選択してください。</p>
-            <div class="flex flex-col space-y-3">
-                <button id="btnEncodingSjis" class="w-full px-4 py-3 rounded-md font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors shadow-sm">Shift-JIS (日本語)</button>
-                <button id="btnEncodingUtf8" class="w-full px-4 py-3 rounded-md font-bold text-gray-700 bg-gray-50 hover:bg-gray-100 border border-gray-200 transition-colors shadow-sm">UTF-8</button>
+    <div id="encodingModal" class="hidden modal-overlay fixed inset-0 z-50 flex items-center justify-center opacity-0 transition-opacity duration-200">
+        <div id="encodingModalContent" class="modal-card max-w-sm w-full mx-4 transform scale-95 transition-transform duration-200" role="dialog" aria-modal="true" aria-labelledby="encodingModalTitle">
+            <h3 id="encodingModalTitle" class="modal-title">文字コードの選択</h3>
+            <p class="modal-message text-sm mb-5">開くファイルの文字コードを選択してください。</p>
+
+            <div class="flex flex-col gap-2.5">
+                <button id="btnEncodingSjis" type="button" class="encoding-option">Shift-JIS (日本語)</button>
+                <button id="btnEncodingUtf8" type="button" class="encoding-option">UTF-8</button>
             </div>
-            <div class="flex justify-end mt-4">
-                <button id="encodingModalCancel" class="px-4 py-2 rounded-md font-medium text-gray-500 hover:bg-gray-100 transition-colors text-sm">キャンセル</button>
+
+            <div class="flex items-center justify-between mt-5 pt-3 border-t border-[var(--border-subtle)]">
+                <span class="text-[11px] text-[var(--text-muted)]">↑↓ 選択 ・ Enter 確定</span>
+                <button id="encodingModalCancel" type="button" class="btn-ghost text-xs py-1.5 px-3">キャンセル</button>
             </div>
         </div>
     </div>

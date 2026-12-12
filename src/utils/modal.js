@@ -12,6 +12,10 @@ export function initModal() {
 
     // モーダルのイベントリスナー
     modalCancel.addEventListener('click', hideModal);
+    customModal.addEventListener('click', (e) => {
+        if (e.target === customModal) hideModal();
+    });
+
     modalConfirm.addEventListener('click', () => {
         if (modalConfirmCallback) {
             if (!modalInput.classList.contains('hidden')) {
@@ -44,27 +48,27 @@ export function showModal(title, message, isAlert, isPrompt, defaultValue, callb
     modalTitle.textContent = title;
     modalMessage.textContent = message;
     modalConfirmCallback = callback;
-    
+
     // プロンプト（入力）モードの切り替え
     if (isPrompt) {
         modalInput.value = defaultValue || '';
         modalInput.classList.remove('hidden');
-        modalMessage.classList.replace('mb-6', 'mb-4');
+        modalMessage.classList.remove('mb-6');
+        modalMessage.classList.add('mb-4');
     } else {
         modalInput.classList.add('hidden');
         modalInput.value = '';
-        modalMessage.classList.replace('mb-4', 'mb-6');
+        modalMessage.classList.remove('mb-4');
+        modalMessage.classList.add('mb-6');
     }
 
     // アラートモード（キャンセル非表示、OKのみ）の切り替え
     if (isAlert) {
         modalCancel.style.display = 'none';
-        modalConfirm.className = "px-4 py-2 rounded-md font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm";
+        modalConfirm.className = "btn-primary";
     } else {
-        modalCancel.style.display = 'block';
-        modalConfirm.className = isPrompt 
-            ? "px-4 py-2 rounded-md font-medium text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm"
-            : "px-4 py-2 rounded-md font-medium text-white bg-red-600 hover:bg-red-700 transition-colors shadow-sm";
+        modalCancel.style.display = 'inline-flex';
+        modalConfirm.className = isPrompt ? "btn-primary" : "btn-danger";
     }
 
     customModal.classList.remove('hidden');
@@ -107,21 +111,21 @@ export function showEncodingPrompt(defaultEncoding, callback) {
     encodingModalCallback = callback;
     let currentSelected = defaultEncoding === '932' ? '932' : 'UTF8';
 
+    const renderOption = (title, desc, selected) => `
+        <span class="encoding-option-body">
+            <span class="encoding-option-title">${title}</span>
+            <span class="encoding-option-desc">${desc}</span>
+        </span>
+        <span class="material-icons encoding-option-icon" aria-hidden="true">${selected ? 'check_circle' : 'radio_button_unchecked'}</span>
+    `;
+
     const updateVisuals = () => {
-        const activeClass = "w-full px-4 py-3 rounded-md font-bold text-blue-800 bg-blue-100 border-2 border-blue-500 shadow-md relative flex justify-center items-center transition-all";
-        const inactiveClass = "w-full px-4 py-3 rounded-md font-bold text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-300 transition-all shadow-sm flex justify-center items-center";
-        
-        if (currentSelected === '932') {
-            btnSjis.className = activeClass;
-            btnSjis.innerHTML = `Shift-JIS (日本語) <span class="material-icons text-blue-500 absolute right-4">check_circle</span>`;
-            btnUtf8.className = inactiveClass;
-            btnUtf8.innerHTML = `UTF-8`;
-        } else {
-            btnUtf8.className = activeClass;
-            btnUtf8.innerHTML = `UTF-8 <span class="material-icons text-blue-500 absolute right-4">check_circle</span>`;
-            btnSjis.className = inactiveClass;
-            btnSjis.innerHTML = `Shift-JIS (日本語)`;
-        }
+        const isSjis = currentSelected === '932';
+        btnSjis.className = isSjis ? 'encoding-option-active' : 'encoding-option';
+        btnSjis.innerHTML = renderOption('Shift-JIS (日本語)', 'Windows / 従来の業務・GISデータ向け', isSjis);
+
+        btnUtf8.className = !isSjis ? 'encoding-option-active' : 'encoding-option';
+        btnUtf8.innerHTML = renderOption('UTF-8', '国際標準・多言語テキスト向け', !isSjis);
     };
 
     const hide = () => {
@@ -131,16 +135,20 @@ export function showEncodingPrompt(defaultEncoding, callback) {
             document.removeEventListener('keydown', encodingKeyDownHandler);
             encodingKeyDownHandler = null;
         }
+        encModal.onclick = null;
         setTimeout(() => encModal.classList.add('hidden'), 200);
     };
 
-    const handleSjis = () => { hide(); if(encodingModalCallback) encodingModalCallback('932'); encodingModalCallback = null; };
-    const handleUtf8 = () => { hide(); if(encodingModalCallback) encodingModalCallback('UTF8'); encodingModalCallback = null; };
+    const handleSjis = () => { hide(); if (encodingModalCallback) encodingModalCallback('932'); encodingModalCallback = null; };
+    const handleUtf8 = () => { hide(); if (encodingModalCallback) encodingModalCallback('UTF8'); encodingModalCallback = null; };
     const handleCancel = () => { hide(); encodingModalCallback = null; };
 
     btnSjis.onclick = () => { currentSelected = '932'; updateVisuals(); handleSjis(); };
     btnUtf8.onclick = () => { currentSelected = 'UTF8'; updateVisuals(); handleUtf8(); };
     btnCancel.onclick = handleCancel;
+    encModal.onclick = (e) => {
+        if (e.target === encModal) handleCancel();
+    };
 
     encodingKeyDownHandler = (e) => {
         if (e.key === 'Enter') {

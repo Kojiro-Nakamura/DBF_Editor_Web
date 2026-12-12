@@ -11,26 +11,97 @@ const headerOpenBtn = document.getElementById('headerOpenBtn');
 const uploadSection = document.getElementById('uploadSection');
 const editorSection = document.getElementById('editorSection');
 const spreadsheetContainer = document.getElementById('spreadsheet');
-const actionButtons = document.getElementById('actionButtons');
 const closeBtn = document.getElementById('closeBtn');
 const saveBtn = document.getElementById('saveBtn');
 const encodingSelect = document.getElementById('encodingSelect');
 const loading = document.getElementById('loading');
+const themeToggleBtn = document.getElementById('themeToggleBtn');
+const themeToggleIcon = document.getElementById('themeToggleIcon');
+const themeColorMeta = document.getElementById('themeColorMeta');
+const currentFileBadge = document.getElementById('currentFileBadge');
+const currentFileNameEl = document.getElementById('currentFileName');
+const statusEncodingEl = document.getElementById('statusEncoding');
+const globalDropOverlay = document.getElementById('globalDropOverlay');
 
 let currentFileName = '';
-let originalFields = []; 
+let originalFields = [];
+let dragCounter = 0;
 
 function showLoading() { loading.classList.remove('hidden'); }
 function hideLoading() { loading.classList.add('hidden'); }
 
 // ==========================================
+// テーマ・ステータス同期
+// ==========================================
+function applyTheme(theme) {
+    const resolved = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = resolved;
+    if (themeToggleIcon) {
+        themeToggleIcon.textContent = resolved === 'dark' ? 'light_mode' : 'dark_mode';
+    }
+    if (themeColorMeta) {
+        themeColorMeta.setAttribute('content', resolved === 'dark' ? '#111827' : '#ffffff');
+    }
+    try {
+        localStorage.setItem('dbf-editor-theme', resolved);
+    } catch {
+        // ストレージ利用不可時はメモリ上の状態のみ維持
+    }
+}
+
+function initTheme() {
+    let initial = document.documentElement.dataset.theme || 'light';
+    try {
+        const stored = localStorage.getItem('dbf-editor-theme');
+        if (stored === 'dark' || stored === 'light') {
+            initial = stored;
+        }
+    } catch {
+        // 無視
+    }
+    applyTheme(initial);
+
+    if (themeToggleBtn) {
+        themeToggleBtn.addEventListener('click', () => {
+            const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+            applyTheme(current === 'dark' ? 'light' : 'dark');
+        });
+    }
+}
+
+function syncEncodingLabel() {
+    if (!statusEncodingEl || !encodingSelect) return;
+    statusEncodingEl.textContent = encodingSelect.value === '932' ? 'Shift-JIS' : 'UTF-8';
+}
+
+function setDragActive(active) {
+    if (!uploadSection.classList.contains('hidden')) {
+        dropZone.classList.toggle('is-dragover', active);
+        if (globalDropOverlay) globalDropOverlay.classList.add('hidden');
+    } else if (!editorSection.classList.contains('hidden')) {
+        dropZone.classList.remove('is-dragover');
+        if (globalDropOverlay) globalDropOverlay.classList.toggle('hidden', !active);
+    }
+}
+
+function isFileDrag(e) {
+    return Boolean(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files'));
+}
+
+// ==========================================
 // 初期化
 // ==========================================
 initModal();
+initTheme();
+syncEncodingLabel();
 
 // ツールバーの更新をキー操作やクリックにもバインド
 document.addEventListener('keyup', () => triggerToolbarUpdate(spreadsheetContainer));
 document.addEventListener('mouseup', () => triggerToolbarUpdate(spreadsheetContainer));
+
+if (encodingSelect) {
+    encodingSelect.addEventListener('change', syncEncodingLabel);
+}
 
 // ==========================================
 // イベントリスナーの登録
@@ -46,30 +117,52 @@ headerOpenBtn.addEventListener('click', () => {
         fileInput.click();
     }
 });
-dropZone.addEventListener('click', () => fileInput.click());
+
+dropZone.addEventListener('click', () => {
+    fileInput.value = '';
+    fileInput.click();
+});
+
+dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.value = '';
+        fileInput.click();
+    }
+});
+
 fileInput.addEventListener('change', (e) => {
     if (e.target.files.length > 0) handleFileSelection(e.target.files[0]);
 });
 
 // ファイルが既に開かれている状態でもドロップで開けるように、body全体にイベントを張る
+document.body.addEventListener('dragenter', (e) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    dragCounter++;
+    setDragActive(true);
+});
+
 document.body.addEventListener('dragover', (e) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
-    if (!uploadSection.classList.contains('hidden')) {
-        dropZone.classList.add('border-blue-500', 'bg-blue-50');
-    }
 });
+
 document.body.addEventListener('dragleave', (e) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
-    if (!uploadSection.classList.contains('hidden')) {
-        dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) {
+        setDragActive(false);
     }
 });
+
 document.body.addEventListener('drop', (e) => {
+    if (!isFileDrag(e)) return;
     e.preventDefault();
-    if (!uploadSection.classList.contains('hidden')) {
-        dropZone.classList.remove('border-blue-500', 'bg-blue-50');
-    }
-    
+    dragCounter = 0;
+    setDragActive(false);
+
     if (e.dataTransfer.files.length > 0) {
         const file = e.dataTransfer.files[0];
         if (!editorSection.classList.contains('hidden')) {
@@ -82,6 +175,11 @@ document.body.addEventListener('drop', (e) => {
     }
 });
 
+document.body.addEventListener('dragend', () => {
+    dragCounter = 0;
+    setDragActive(false);
+});
+
 function handleFileSelection(file) {
     if (!file.name.toLowerCase().endsWith('.dbf')) {
         showAlert("DBFファイルを選択してください。");
@@ -89,8 +187,9 @@ function handleFileSelection(file) {
     }
     const currentEncoding = encodingSelect.value || '932';
     showEncodingPrompt(currentEncoding, (selectedEncoding) => {
-        // UIのセレクトボックスも合わせて変更しておく
+        // UIのセレクトボックスとステータス表示も合わせて変更しておく
         encodingSelect.value = selectedEncoding;
+        syncEncodingLabel();
         processFile(file, selectedEncoding);
     });
 }
@@ -117,7 +216,7 @@ async function processFile(file, encoding) {
     try {
         const arrayBuffer = await readFileAsArrayBuffer(file);
         const parsed = DBFHandler.parse(arrayBuffer, encoding);
-        
+
         originalFields = parsed.fields;
         let tableData = parsed.data;
 
@@ -129,14 +228,19 @@ async function processFile(file, encoding) {
         // 先に画面を切り替えてから初期化（JSpreadsheetが正しいサイズを計算できるようにするため）
         uploadSection.classList.add('hidden');
         editorSection.classList.remove('hidden');
-        
-        // 保存・閉じるボタンを表示
+
+        // 保存・閉じるボタン・ファイル名バッジを表示
         saveBtn.classList.remove('hidden');
         closeBtn.classList.remove('hidden');
+        if (currentFileBadge && currentFileNameEl) {
+            currentFileNameEl.textContent = currentFileName;
+            currentFileBadge.classList.remove('hidden');
+        }
+        syncEncodingLabel();
 
         // エディタを初期化
         initEditor(spreadsheetContainer, tableData, originalFields);
-        
+
         // 初期表示時のボタン状態反映
         triggerToolbarUpdate(spreadsheetContainer);
 
@@ -159,7 +263,7 @@ function saveDbfFile() {
         const data = instance.getData();
         // 現在のヘッダー名を取得
         const headers = instance.getHeaders().split(',');
-        
+
         // DBFバイナリを生成
         const encoding = encodingSelect.value;
         const blob = DBFHandler.write(data, headers, encoding, originalFields);
@@ -173,7 +277,7 @@ function saveDbfFile() {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        
+
         showAlert("保存が完了しました。");
     } catch (err) {
         console.error(err);
@@ -194,6 +298,10 @@ function closeEditor() {
         editorSection.classList.add('hidden');
         saveBtn.classList.add('hidden');
         closeBtn.classList.add('hidden');
+        if (currentFileBadge && currentFileNameEl) {
+            currentFileNameEl.textContent = '';
+            currentFileBadge.classList.add('hidden');
+        }
         uploadSection.classList.remove('hidden');
     });
 }
