@@ -8,29 +8,61 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.jpg'],
+      includeManifestIcons: false,
       manifest: {
+        id: '/DBF_Editor_Web/',
         name: 'DBF Editor Web',
         short_name: 'DBF Editor',
-        description: 'Edit DBF files entirely in the browser offline.',
-        theme_color: '#ffffff',
-        background_color: '#ffffff',
+        description: 'DBFファイルをブラウザ上で直接編集・保存できるオフライン対応のWebエディタ',
+        lang: 'ja',
+        start_url: '/DBF_Editor_Web/',
+        scope: '/DBF_Editor_Web/',
         display: 'standalone',
+        orientation: 'any',
+        theme_color: '#ffffff',
+        background_color: '#f8fafc',
+        categories: ['productivity', 'utilities'],
         icons: [
           {
-            src: 'favicon.jpg',
+            src: 'pwa-192x192.png',
             sizes: '192x192',
-            type: 'image/jpeg'
+            type: 'image/png',
+            purpose: 'any'
           },
           {
-            src: 'favicon.jpg',
+            src: 'pwa-512x512.png',
             sizes: '512x512',
-            type: 'image/jpeg'
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: 'pwa-maskable-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'maskable'
+          },
+          {
+            src: 'pwa-maskable-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
           }
-        ]
+        ],
+        file_handlers: [
+          {
+            action: '/DBF_Editor_Web/',
+            accept: {
+              'application/vnd.dbf': ['.dbf']
+            }
+          }
+        ],
+        launch_handler: {
+          client_mode: ['focus-existing', 'auto']
+        }
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,ttf}']
+        globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2,ttf}'],
+        cleanupOutdatedCaches: true
       }
     })
   ],

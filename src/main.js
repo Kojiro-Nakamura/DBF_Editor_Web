@@ -22,6 +22,7 @@ const currentFileBadge = document.getElementById('currentFileBadge');
 const currentFileNameEl = document.getElementById('currentFileName');
 const statusEncodingEl = document.getElementById('statusEncoding');
 const globalDropOverlay = document.getElementById('globalDropOverlay');
+const installAppBtn = document.getElementById('installAppBtn');
 
 let currentFileName = '';
 let originalFields = [];
@@ -89,11 +90,84 @@ function isFileDrag(e) {
 }
 
 // ==========================================
+// PWA インストール & ファイル関連付け起動
+// ==========================================
+function isRunningStandalone() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function initPwaInstall() {
+    let deferredInstallPrompt = null;
+
+    if (isRunningStandalone() && installAppBtn) {
+        installAppBtn.classList.add('hidden');
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (!isRunningStandalone() && installAppBtn) {
+            installAppBtn.classList.remove('hidden');
+        }
+    });
+
+    installAppBtn?.addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        const promptEvent = deferredInstallPrompt;
+        deferredInstallPrompt = null;
+        installAppBtn.disabled = true;
+        try {
+            await promptEvent.prompt();
+            await promptEvent.userChoice;
+        } finally {
+            installAppBtn.disabled = false;
+            installAppBtn.classList.add('hidden');
+        }
+    });
+
+    window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        installAppBtn?.classList.add('hidden');
+    });
+
+    const standaloneMql = window.matchMedia('(display-mode: standalone)');
+    standaloneMql.addEventListener?.('change', (e) => {
+        if (e.matches) {
+            installAppBtn?.classList.add('hidden');
+        }
+    });
+}
+
+function initLaunchQueue() {
+    if ('launchQueue' in window && typeof window.launchQueue.setConsumer === 'function') {
+        window.launchQueue.setConsumer(async (launchParams) => {
+            if (!launchParams?.files?.length) return;
+            try {
+                const file = await launchParams.files[0].getFile();
+                if (!file) return;
+                if (!editorSection.classList.contains('hidden')) {
+                    showConfirm("編集中のデータは破棄されます。\n新しいファイルを開きますか？", () => {
+                        handleFileSelection(file);
+                    });
+                } else {
+                    handleFileSelection(file);
+                }
+            } catch (err) {
+                console.error(err);
+                showAlert("ファイルの読み込み中にエラーが発生しました。\n" + err.message);
+            }
+        });
+    }
+}
+
+// ==========================================
 // 初期化
 // ==========================================
 initModal();
 initTheme();
 syncEncodingLabel();
+initPwaInstall();
+initLaunchQueue();
 
 // ツールバーの更新をキー操作やクリックにもバインド
 document.addEventListener('keyup', () => triggerToolbarUpdate(spreadsheetContainer));

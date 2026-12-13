@@ -7,7 +7,13 @@
     <meta name="description" content="DBFファイルをブラウザ上で直接編集・保存できるオフライン対応のWebエディタ">
     <meta name="theme-color" content="#ffffff" id="themeColorMeta">
     <title>DBF Editor Web</title>
-    <link rel="icon" type="image/jpeg" href="/favicon.jpg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="DBF Editor">
     <script>
         (function () {
             try {
@@ -31,9 +37,9 @@
     <header class="app-header">
         <div class="flex items-center gap-3 sm:gap-4 min-w-0">
             <h1 class="brand-title">
-                <img src="/favicon.jpg" alt="DBF Editor Logo" class="brand-logo">
+                <img src="/apple-touch-icon.png" alt="DBF Editor Logo" class="brand-logo">
                 <span class="tracking-tight">DBF Editor</span>
-                <span class="version-badge">v1.2.0</span>
+                <span class="version-badge">v1.2.1</span>
             </h1>
 
             <div class="header-divider hidden sm:block" aria-hidden="true"></div>
@@ -74,6 +80,11 @@
                 <span class="material-icons text-[15px] file-chip-icon" aria-hidden="true">table_chart</span>
                 <span id="currentFileName" class="truncate max-w-[160px] sm:max-w-[240px]"></span>
             </div>
+
+            <button id="installAppBtn" type="button" class="hidden btn-install" title="アプリとしてインストール" aria-label="アプリとしてインストール">
+                <span class="material-icons text-[17px]" aria-hidden="true">install_desktop</span>
+                <span class="hidden sm:inline">インストール</span>
+            </button>
 
             <button id="themeToggleBtn" type="button" class="btn-icon" title="テーマを切り替え" aria-label="ダークモードとライトモードを切り替え">
                 <span id="themeToggleIcon" class="material-icons text-[18px]" aria-hidden="true">dark_mode</span>
