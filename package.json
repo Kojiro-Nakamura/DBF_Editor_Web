@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/security.test.mjs",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
@@ -15,21 +15,20 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
-    "autoprefixer": "^10.6.0",
-    "postcss": "^8.5.28",
-    "puppeteer": "^25.11.0",
-    "serve-handler": "^6.1.7",
-    "tailwindcss": "^4.3.3",
-    "vite": "^8.3.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "jsdom": "^30.1.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.4",
     "vite-plugin-pwa": "^1.3.0",
     "workbox-window": "^7.4.1"
   },
   "dependencies": {
-    "encoding-japanese": "^2.4.0",
-    "jsdom": "^30.1.1",
+    "encoding-japanese": "^2.5.0",
     "jspreadsheet-ce": "^4.15.0",
     "jsuites": "^6.4.3",
     "material-icons": "^1.13.14"
+  },
+  "overrides": {
+    "glob": "^15.0.9"
   }
 }

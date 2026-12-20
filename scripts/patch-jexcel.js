@@ -16,8 +16,14 @@ if (fs.existsSync(file)) {
     code = code.replace(/d\.height-\(e\.clientY-d\.top\)<6/g, 'd.height-(e.clientY-d.top)<15');
     code = code.replace(/n\.height-e\.offsetY<6/g, 'n.height-e.offsetY<15');
 
+    // Strict CSP (script-src 'self') 違反となるインラインイベント属性をJSプロパティへ置換
+    code = code.replace(
+        /obj\.corner\.setAttribute\("onselectstart","return false"\)/g,
+        'obj.corner.onselectstart=function(){return!1}'
+    );
+
     fs.writeFileSync(file, code);
-    console.log('Successfully patched jspreadsheet-ce for 15px resize hit area.');
+    console.log('Successfully patched jspreadsheet-ce (15px resize hit area & CSP-safe corner handler).');
 } else {
     console.log('jspreadsheet-ce not found, skipping patch.');
 }

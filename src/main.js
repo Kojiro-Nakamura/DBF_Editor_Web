@@ -1,6 +1,30 @@
 import { initModal, showAlert, showConfirm, showEncodingPrompt } from './utils/modal.js';
-import { DBFHandler } from './core/dbf-handler.js';
+import { DBFHandler, MAX_FILE_SIZE } from './core/dbf-handler.js';
 import { initEditor, destroyEditor, getEditorInstance, triggerToolbarUpdate } from './core/editor.js';
+
+function sanitizeFileName(name) {
+    if (typeof name !== 'string') return 'export.dbf';
+    const base = name.split(/[/\\]/).pop() || '';
+    let cleaned = base
+        .replace(/[\x00-\x1F\x7F]/g, '')
+        .replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+        .replace(/[<>:"/\\|?*]/g, '_')
+        .replace(/^\.+/, '')
+        .trim();
+    if (!cleaned) return 'export.dbf';
+    if (!cleaned.toLowerCase().endsWith('.dbf')) {
+        cleaned += '.dbf';
+    }
+    if (cleaned.length > 255) {
+        const stem = cleaned.slice(0, 251).replace(/\.+$/, '') || 'export';
+        cleaned = `${stem}.dbf`;
+    }
+    return cleaned;
+}
+
+function getValidatedEncoding(value) {
+    return value === 'UTF8' ? 'UTF8' : '932';
+}
 
 // ==========================================
 // DOM要素の取得
@@ -143,7 +167,9 @@ function initLaunchQueue() {
         window.launchQueue.setConsumer(async (launchParams) => {
             if (!launchParams?.files?.length) return;
             try {
-                const file = await launchParams.files[0].getFile();
+                const fileHandle = launchParams.files[0];
+                if (!fileHandle || typeof fileHandle.getFile !== 'function') return;
+                const file = await fileHandle.getFile();
                 if (!file) return;
                 if (!editorSection.classList.contains('hidden')) {
                     showConfirm("編集中のデータは破棄されます。\n新しいファイルを開きますか？", () => {
@@ -255,16 +281,21 @@ document.body.addEventListener('dragend', () => {
 });
 
 function handleFileSelection(file) {
-    if (!file.name.toLowerCase().endsWith('.dbf')) {
+    if (!file || typeof file.name !== 'string' || !file.name.toLowerCase().endsWith('.dbf')) {
         showAlert("DBFファイルを選択してください。");
         return;
     }
-    const currentEncoding = encodingSelect.value || '932';
+    if (file.size > MAX_FILE_SIZE) {
+        showAlert(`ファイルサイズが上限（${Math.floor(MAX_FILE_SIZE / (1024 * 1024))}MB）を超えています。`);
+        return;
+    }
+    const currentEncoding = getValidatedEncoding(encodingSelect.value);
     showEncodingPrompt(currentEncoding, (selectedEncoding) => {
+        const safeEncoding = getValidatedEncoding(selectedEncoding);
         // UIのセレクトボックスとステータス表示も合わせて変更しておく
-        encodingSelect.value = selectedEncoding;
+        encodingSelect.value = safeEncoding;
         syncEncodingLabel();
-        processFile(file, selectedEncoding);
+        processFile(file, safeEncoding);
     });
 }
 
@@ -284,13 +315,14 @@ async function readFileAsArrayBuffer(file) {
 }
 
 async function processFile(file, encoding) {
-    currentFileName = file.name;
     showLoading();
 
     try {
+        const safeEncoding = getValidatedEncoding(encoding);
         const arrayBuffer = await readFileAsArrayBuffer(file);
-        const parsed = DBFHandler.parse(arrayBuffer, encoding);
+        const parsed = DBFHandler.parse(arrayBuffer, safeEncoding);
 
+        currentFileName = sanitizeFileName(file.name);
         originalFields = parsed.fields;
         let tableData = parsed.data;
 
@@ -332,31 +364,39 @@ function saveDbfFile() {
     if (!instance) return;
     showLoading();
 
+    let url = null;
     try {
         // 現在のデータを取得
         const data = instance.getData();
-        // 現在のヘッダー名を取得
-        const headers = instance.getHeaders().split(',');
+        // 現在のヘッダー名を配列として取得（カンマを含む列名での分割破損を防止）
+        const headers = instance.getHeaders(true);
 
         // DBFバイナリを生成
-        const encoding = encodingSelect.value;
+        const encoding = getValidatedEncoding(encodingSelect.value);
         const blob = DBFHandler.write(data, headers, encoding, originalFields);
 
         // ダウンロード処理
-        const url = URL.createObjectURL(blob);
+        url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = currentFileName || 'export.dbf';
+        a.download = sanitizeFileName(currentFileName || 'export.dbf');
+        a.rel = 'noopener noreferrer';
         document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        try {
+            a.click();
+        } finally {
+            document.body.removeChild(a);
+        }
 
         showAlert("保存が完了しました。");
     } catch (err) {
         console.error(err);
         showAlert("保存中にエラーが発生しました。\n" + err.message);
     } finally {
+        if (url) {
+            const urlToRevoke = url;
+            setTimeout(() => URL.revokeObjectURL(urlToRevoke), 1000);
+        }
         hideLoading();
     }
 }

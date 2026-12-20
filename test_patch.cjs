@@ -1,6 +1,6 @@
 const jsdom = require('jsdom');
 const { JSDOM } = jsdom;
-const dom = new JSDOM('<html><body><div id="app"></div></body></html>', { runScripts: 'dangerously' });
+const dom = new JSDOM('<html><body><div id="app"></div></body></html>');
 global.window = dom.window;
 global.document = dom.window.document;
 global.Element = dom.window.Element;

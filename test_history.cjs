@@ -1,9 +1,7 @@
 const jsdom = require("jsdom");
 const { JSDOM } = jsdom;
 
-const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="spreadsheet"></div></body></html>`, {
-    runScripts: "dangerously"
-});
+const dom = new JSDOM(`<!DOCTYPE html><html><body><div id="spreadsheet"></div></body></html>`);
 
 const window = dom.window;
 const document = window.document;
@@ -11,6 +9,7 @@ const document = window.document;
 // JSpreadsheet mock environment
 global.window = window;
 global.document = document;
+global.Element = window.Element;
 global.HTMLElement = window.HTMLElement;
 global.navigator = { userAgent: 'node.js' };
 

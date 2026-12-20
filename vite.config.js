@@ -2,10 +2,54 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const PRODUCTION_CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "child-src 'self'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "base-uri 'self'",
+  "form-action 'none'",
+  "media-src 'none'"
+].join('; ') + ';';
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+};
+
+function injectProductionCsp() {
+  return {
+    name: 'inject-production-csp',
+    apply: 'build',
+    transformIndexHtml() {
+      return [
+        {
+          tag: 'meta',
+          attrs: {
+            'http-equiv': 'Content-Security-Policy',
+            content: PRODUCTION_CSP
+          },
+          injectTo: 'head-prepend'
+        }
+      ];
+    }
+  };
+}
+
 export default defineConfig({
   base: '/DBF_Editor_Web/',
   plugins: [
     tailwindcss(),
+    injectProductionCsp(),
     VitePWA({
       registerType: 'autoUpdate',
       includeManifestIcons: false,
@@ -68,9 +112,17 @@ export default defineConfig({
   ],
   server: {
     port: 3000,
-    open: true
+    open: true,
+    headers: SECURITY_HEADERS
+  },
+  preview: {
+    headers: {
+      ...SECURITY_HEADERS,
+      'Content-Security-Policy': `${PRODUCTION_CSP} frame-ancestors 'none';`
+    }
   },
   build: {
-    outDir: 'dist'
+    outDir: 'dist',
+    sourcemap: false
   }
 });

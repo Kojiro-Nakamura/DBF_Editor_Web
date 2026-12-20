@@ -1,5 +1,6 @@
 let customModal, modalContent, modalTitle, modalMessage, modalInput, modalCancel, modalConfirm;
 let modalConfirmCallback = null;
+let hideModalTimer = null;
 
 export function initModal() {
     customModal = document.getElementById('customModal');
@@ -45,6 +46,11 @@ export function initModal() {
 }
 
 export function showModal(title, message, isAlert, isPrompt, defaultValue, callback) {
+    if (hideModalTimer) {
+        clearTimeout(hideModalTimer);
+        hideModalTimer = null;
+    }
+
     modalTitle.textContent = title;
     modalMessage.textContent = message;
     modalConfirmCallback = callback;
@@ -86,9 +92,13 @@ export function showModal(title, message, isAlert, isPrompt, defaultValue, callb
 export function hideModal() {
     customModal.classList.add('opacity-0');
     modalContent.classList.add('scale-95');
-    setTimeout(() => {
+    if (hideModalTimer) {
+        clearTimeout(hideModalTimer);
+    }
+    hideModalTimer = setTimeout(() => {
         customModal.classList.add('hidden');
         modalConfirmCallback = null;
+        hideModalTimer = null;
     }, 200);
 }
 
@@ -100,6 +110,29 @@ export function showPrompt(title, message, defaultValue, callback) { showModal(t
 // エンコーディング選択モーダル
 let encodingModalCallback = null;
 let encodingKeyDownHandler = null;
+let encodingHideTimer = null;
+
+function createEncodingOptionNodes(title, desc, selected) {
+    const body = document.createElement('span');
+    body.className = 'encoding-option-body';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'encoding-option-title';
+    titleEl.textContent = title;
+
+    const descEl = document.createElement('span');
+    descEl.className = 'encoding-option-desc';
+    descEl.textContent = desc;
+
+    body.append(titleEl, descEl);
+
+    const icon = document.createElement('span');
+    icon.className = 'material-icons encoding-option-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = selected ? 'check_circle' : 'radio_button_unchecked';
+
+    return [body, icon];
+}
 
 export function showEncodingPrompt(defaultEncoding, callback) {
     const encModal = document.getElementById('encodingModal');
@@ -108,24 +141,25 @@ export function showEncodingPrompt(defaultEncoding, callback) {
     const btnUtf8 = document.getElementById('btnEncodingUtf8');
     const btnCancel = document.getElementById('encodingModalCancel');
 
+    if (encodingHideTimer) {
+        clearTimeout(encodingHideTimer);
+        encodingHideTimer = null;
+    }
+    if (encodingKeyDownHandler) {
+        document.removeEventListener('keydown', encodingKeyDownHandler);
+        encodingKeyDownHandler = null;
+    }
+
     encodingModalCallback = callback;
     let currentSelected = defaultEncoding === '932' ? '932' : 'UTF8';
-
-    const renderOption = (title, desc, selected) => `
-        <span class="encoding-option-body">
-            <span class="encoding-option-title">${title}</span>
-            <span class="encoding-option-desc">${desc}</span>
-        </span>
-        <span class="material-icons encoding-option-icon" aria-hidden="true">${selected ? 'check_circle' : 'radio_button_unchecked'}</span>
-    `;
 
     const updateVisuals = () => {
         const isSjis = currentSelected === '932';
         btnSjis.className = isSjis ? 'encoding-option-active' : 'encoding-option';
-        btnSjis.innerHTML = renderOption('Shift-JIS (日本語)', 'Windows / 従来の業務・GISデータ向け', isSjis);
+        btnSjis.replaceChildren(...createEncodingOptionNodes('Shift-JIS (日本語)', 'Windows / 従来の業務・GISデータ向け', isSjis));
 
         btnUtf8.className = !isSjis ? 'encoding-option-active' : 'encoding-option';
-        btnUtf8.innerHTML = renderOption('UTF-8', '国際標準・多言語テキスト向け', !isSjis);
+        btnUtf8.replaceChildren(...createEncodingOptionNodes('UTF-8', '国際標準・多言語テキスト向け', !isSjis));
     };
 
     const hide = () => {
@@ -136,7 +170,13 @@ export function showEncodingPrompt(defaultEncoding, callback) {
             encodingKeyDownHandler = null;
         }
         encModal.onclick = null;
-        setTimeout(() => encModal.classList.add('hidden'), 200);
+        if (encodingHideTimer) {
+            clearTimeout(encodingHideTimer);
+        }
+        encodingHideTimer = setTimeout(() => {
+            encModal.classList.add('hidden');
+            encodingHideTimer = null;
+        }, 200);
     };
 
     const handleSjis = () => { hide(); if (encodingModalCallback) encodingModalCallback('932'); encodingModalCallback = null; };

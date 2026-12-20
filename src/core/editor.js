@@ -1,7 +1,19 @@
 import jSuites from 'jsuites';
 window.jSuites = jSuites;
 import jspreadsheet from 'jspreadsheet-ce';
-import { showPrompt } from '../utils/modal.js';
+import { showAlert, showPrompt } from '../utils/modal.js';
+import { MAX_COLUMNS, MAX_RECORDS, MAX_CELLS, stripControlChars } from './dbf-handler.js';
+
+const MAX_PASTE_CHARS = 5 * 1024 * 1024; // 5 MB
+
+function sanitizeColumnTitle(title) {
+    return stripControlChars(title).trim();
+}
+
+function parseStrictInt(value) {
+    const parsed = parseInt(value, 10);
+    return Number.isNaN(parsed) ? null : parsed;
+}
 
 let jspreadsheetInstance = null;
 let formulaBarInput = null;
@@ -64,13 +76,16 @@ function updateTableDimensions(instance) {
 
 function updateFormulaBarFromCell(instance, x, y) {
     if (!formulaBarInput || !selectedCellLabel) return;
-    currentCellX = parseInt(x);
-    currentCellY = parseInt(y);
+    const parsedX = parseStrictInt(x);
+    const parsedY = parseStrictInt(y);
+    if (parsedX === null || parsedY === null) return;
+    currentCellX = parsedX;
+    currentCellY = parsedY;
 
     if (jspreadsheet.helpers && jspreadsheet.helpers.getColumnName) {
-        selectedCellLabel.innerText = jspreadsheet.helpers.getColumnName(currentCellX) + (currentCellY + 1);
+        selectedCellLabel.textContent = jspreadsheet.helpers.getColumnName(currentCellX) + (currentCellY + 1);
     } else {
-        selectedCellLabel.innerText = '—';
+        selectedCellLabel.textContent = '—';
     }
 
     if (!isFormulaBarUpdating && document.activeElement !== formulaBarInput) {
@@ -96,10 +111,10 @@ function updateStatusBar(instance) {
 
     const selection = instance.selectedCell;
     if (selection) {
-        const minX = Math.min(parseInt(selection[0]), parseInt(selection[2]));
-        const maxX = Math.max(parseInt(selection[0]), parseInt(selection[2]));
-        const minY = Math.min(parseInt(selection[1]), parseInt(selection[3]));
-        const maxY = Math.max(parseInt(selection[1]), parseInt(selection[3]));
+        const minX = Math.min(parseInt(selection[0], 10), parseInt(selection[2], 10));
+        const maxX = Math.max(parseInt(selection[0], 10), parseInt(selection[2], 10));
+        const minY = Math.min(parseInt(selection[1], 10), parseInt(selection[3], 10));
+        const maxY = Math.max(parseInt(selection[1], 10), parseInt(selection[3], 10));
 
         for (let y = minY; y <= maxY; y++) {
             for (let x = minX; x <= maxX; x++) {
@@ -119,16 +134,16 @@ function updateStatusBar(instance) {
 
     if (countTotal > 1) { // 複数セル選択時のみ表示
         countEl.classList.remove('hidden');
-        countValEl.innerText = countTotal;
+        countValEl.textContent = String(countTotal);
 
         if (countNum > 0) {
             sumEl.classList.remove('hidden');
             // 小数第4位くらいまで表示
-            sumValEl.innerText = sum.toLocaleString(undefined, { maximumFractionDigits: 4 });
+            sumValEl.textContent = sum.toLocaleString(undefined, { maximumFractionDigits: 4 });
 
             avgEl.classList.remove('hidden');
             const avg = sum / countNum;
-            avgValEl.innerText = avg.toLocaleString(undefined, { maximumFractionDigits: 4 });
+            avgValEl.textContent = avg.toLocaleString(undefined, { maximumFractionDigits: 4 });
         } else {
             sumEl.classList.add('hidden');
             avgEl.classList.add('hidden');
@@ -145,9 +160,9 @@ function updateStatusBar(instance) {
 // ==========================================
 function buildSpreadsheetConfig(container, tableData, originalFields) {
     const columnsConfig = originalFields.map(field => ({
-        title: field.name,
+        title: sanitizeColumnTitle(field.name),
         type: 'text',
-        width: Math.max(110, field.name.length * 15)
+        width: Math.max(110, String(field.name || '').length * 15)
     }));
 
     return {
@@ -162,7 +177,67 @@ function buildSpreadsheetConfig(container, tableData, originalFields) {
         columnDrag: true,
         columnSorting: false, // JSpreadsheet標準のソートを無効化（独自実装するため）
         wordWrap: false,
+        stripHTML: true,
+        stripHTMLOnCopy: true,
+        copyCompatibility: false,
         parseFormulas: false,
+        secureFormulas: false,
+        allowExport: false,
+        allowComments: false,
+        search: false,
+        filters: false,
+        pagination: false,
+        onbeforepaste: (el, data, x, y) => {
+            if (typeof data !== 'string') return false;
+            if (data.length > MAX_PASTE_CHARS) {
+                showAlert(`貼り付けデータが上限（${Math.floor(MAX_PASTE_CHARS / (1024 * 1024))}MB）を超えています。`);
+                return false;
+            }
+            const instance = el?.jexcel || jspreadsheetInstance;
+            const currentRows = Array.isArray(instance?.options?.data) ? instance.options.data.length : 0;
+            const currentCols = Array.isArray(instance?.headers) ? instance.headers.length : 0;
+            const startCol = Math.max(0, parseStrictInt(x) ?? 0);
+            const startRow = Math.max(0, parseStrictInt(y) ?? 0);
+
+            const trimmed = data.replace(/\r?\n$|\r$|\n$/, '');
+            const lines = trimmed === '' ? [] : trimmed.split(/\r?\n|\r/);
+            const pastedRows = lines.length;
+            let pastedCols = 0;
+            for (const line of lines) {
+                const cols = line.split('\t').length;
+                if (cols > pastedCols) pastedCols = cols;
+            }
+
+            const totalRows = Math.max(currentRows, startRow + pastedRows);
+            const totalCols = Math.max(currentCols, startCol + pastedCols);
+            if (startRow + pastedRows > MAX_RECORDS || startCol + pastedCols > MAX_COLUMNS || totalRows * totalCols > MAX_CELLS) {
+                showAlert(`貼り付け結果が上限（最大 ${MAX_COLUMNS} 列・${MAX_RECORDS.toLocaleString()} 行・${MAX_CELLS.toLocaleString()} セル）を超えます。`);
+                return false;
+            }
+            return data;
+        },
+        onbeforeinsertcolumn: (el, colNumber, numOfColumns) => {
+            const instance = el?.jexcel || jspreadsheetInstance;
+            const currentCols = Array.isArray(instance?.headers) ? instance.headers.length : 0;
+            const currentRows = Array.isArray(instance?.options?.data) ? instance.options.data.length : 0;
+            const addCount = Math.max(1, parseStrictInt(numOfColumns) ?? 1);
+            const nextCols = currentCols + addCount;
+            if (nextCols > MAX_COLUMNS || nextCols * currentRows > MAX_CELLS) {
+                showAlert(`列挿入後のサイズが上限（最大 ${MAX_COLUMNS} 列・${MAX_CELLS.toLocaleString()} セル）を超えます。`);
+                return false;
+            }
+        },
+        onbeforeinsertrow: (el, rowNumber, numOfRows) => {
+            const instance = el?.jexcel || jspreadsheetInstance;
+            const currentCols = Array.isArray(instance?.headers) ? instance.headers.length : 0;
+            const currentRows = Array.isArray(instance?.options?.data) ? instance.options.data.length : 0;
+            const addCount = Math.max(1, parseStrictInt(numOfRows) ?? 1);
+            const nextRows = currentRows + addCount;
+            if (nextRows > MAX_RECORDS || nextRows * currentCols > MAX_CELLS) {
+                showAlert(`行挿入後のサイズが上限（最大 ${MAX_RECORDS.toLocaleString()} 行・${MAX_CELLS.toLocaleString()} セル）を超えます。`);
+                return false;
+            }
+        },
         sorting: function(direction) {
             const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
             return function(a, b) {
@@ -175,16 +250,19 @@ function buildSpreadsheetConfig(container, tableData, originalFields) {
         },
         contextMenu: function(obj, x, y, e) {
             const items = [];
+            const colIndex = x !== null ? parseStrictInt(x) : null;
+            const rowIndex = y !== null ? parseStrictInt(y) : null;
+
             if (obj.selectedCell === null) {
-                obj.updateSelectionFromCoords(x || 0, y || 0);
+                obj.updateSelectionFromCoords(colIndex ?? 0, rowIndex ?? 0);
             }
 
-            if (y === null) {
-                let startCol = parseInt(x);
+            if (y === null && colIndex !== null) {
+                let startCol = colIndex;
                 let numOfCols = 1;
                 if (obj.selectedCell) {
-                    const minX = Math.min(parseInt(obj.selectedCell[0]), parseInt(obj.selectedCell[2]));
-                    const maxX = Math.max(parseInt(obj.selectedCell[0]), parseInt(obj.selectedCell[2]));
+                    const minX = Math.min(parseInt(obj.selectedCell[0], 10), parseInt(obj.selectedCell[2], 10));
+                    const maxX = Math.max(parseInt(obj.selectedCell[0], 10), parseInt(obj.selectedCell[2], 10));
                     if (startCol >= minX && startCol <= maxX) {
                         startCol = minX;
                         numOfCols = maxX - minX + 1;
@@ -193,62 +271,73 @@ function buildSpreadsheetConfig(container, tableData, originalFields) {
 
                 items.push({
                     title: '昇順で並べ替え (A→Z)',
-                    onclick: function() { obj.orderBy(parseInt(x), 0); triggerToolbarUpdate(container); }
+                    onclick: function() { obj.orderBy(colIndex, 0); triggerToolbarUpdate(container); }
                 });
                 items.push({
                     title: '降順で並べ替え (Z→A)',
-                    onclick: function() { obj.orderBy(parseInt(x), 1); triggerToolbarUpdate(container); }
+                    onclick: function() { obj.orderBy(colIndex, 1); triggerToolbarUpdate(container); }
                 });
                 items.push({ type: 'line' });
                 items.push({
                     title: '列名を変更する',
                     onclick: function() {
-                        const currentTitle = obj.getHeader(x);
+                        const currentTitle = obj.getHeader(colIndex);
                         showPrompt("列名の変更", "新しい列名を入力してください:", currentTitle, (newTitle) => {
-                            if (newTitle !== undefined && newTitle !== null && newTitle.trim() !== '') {
-                                obj.setHeader(x, newTitle.trim());
+                            const sanitized = sanitizeColumnTitle(newTitle);
+                            if (newTitle !== undefined && newTitle !== null && sanitized !== '') {
+                                obj.setHeader(colIndex, sanitized);
                                 triggerToolbarUpdate(container);
                             }
                         });
                     }
                 });
-                items.push({ title: '左に列を挿入', onclick: function() { obj.insertColumn(1, parseInt(x), 1); } });
-                items.push({ title: '右に列を挿入', onclick: function() { obj.insertColumn(1, parseInt(x), 0); } });
+                items.push({ title: '左に列を挿入', onclick: function() { obj.insertColumn(1, colIndex, 1); } });
+                items.push({ title: '右に列を挿入', onclick: function() { obj.insertColumn(1, colIndex, 0); } });
                 items.push({
                     title: numOfCols > 1 ? `選択した ${numOfCols}列 を削除` : '選択した列を削除',
                     onclick: function() { obj.deleteColumn(startCol, numOfCols); }
                 });
-            } else if (x === null) {
-                let startRow = parseInt(y);
+            } else if (x === null && rowIndex !== null) {
+                let startRow = rowIndex;
                 let numOfRows = 1;
                 if (obj.selectedCell) {
-                    const minY = Math.min(parseInt(obj.selectedCell[1]), parseInt(obj.selectedCell[3]));
-                    const maxY = Math.max(parseInt(obj.selectedCell[1]), parseInt(obj.selectedCell[3]));
+                    const minY = Math.min(parseInt(obj.selectedCell[1], 10), parseInt(obj.selectedCell[3], 10));
+                    const maxY = Math.max(parseInt(obj.selectedCell[1], 10), parseInt(obj.selectedCell[3], 10));
                     if (startRow >= minY && startRow <= maxY) {
                         startRow = minY;
                         numOfRows = maxY - minY + 1;
                     }
                 }
 
-                items.push({ title: '上に行を挿入', onclick: function() { obj.insertRow(1, parseInt(y), 1); } });
-                items.push({ title: '下に行を挿入', onclick: function() { obj.insertRow(1, parseInt(y), 0); } });
+                items.push({ title: '上に行を挿入', onclick: function() { obj.insertRow(1, rowIndex, 1); } });
+                items.push({ title: '下に行を挿入', onclick: function() { obj.insertRow(1, rowIndex, 0); } });
                 items.push({
                     title: numOfRows > 1 ? `選択した ${numOfRows}行 を削除` : '選択した行を削除',
                     onclick: function() { obj.deleteRow(startRow, numOfRows); }
                 });
-            } else {
+            } else if (colIndex !== null && rowIndex !== null) {
                 items.push({ title: 'コピー', onclick: function() { obj.copy(true); } });
-                items.push({ title: '貼り付け', onclick: function() {
-                    navigator.clipboard.readText().then(text => {
-                        let pasteX = x;
-                        let pasteY = y;
-                        if (obj.selectedCell) {
-                            pasteX = Math.min(parseInt(obj.selectedCell[0]), parseInt(obj.selectedCell[2]));
-                            pasteY = Math.min(parseInt(obj.selectedCell[1]), parseInt(obj.selectedCell[3]));
+                items.push({
+                    title: '貼り付け',
+                    onclick: function() {
+                        if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+                            showAlert("この環境ではクリップボードからの貼り付けを利用できません。Ctrl+V を使用してください。");
+                            return;
                         }
-                        obj.paste(pasteX, pasteY, text);
-                    });
-                } });
+                        navigator.clipboard.readText().then(text => {
+                            if (getEditorInstance() !== obj || !obj.selectedCell) return;
+                            let pasteX = colIndex;
+                            let pasteY = rowIndex;
+                            if (obj.selectedCell) {
+                                pasteX = Math.min(parseInt(obj.selectedCell[0], 10), parseInt(obj.selectedCell[2], 10));
+                                pasteY = Math.min(parseInt(obj.selectedCell[1], 10), parseInt(obj.selectedCell[3], 10));
+                            }
+                            obj.paste(pasteX, pasteY, text);
+                        }).catch(() => {
+                            showAlert("クリップボードの読み取りが許可されませんでした。Ctrl+V を使用してください。");
+                        });
+                    }
+                });
             }
             return items;
         },
@@ -333,8 +422,8 @@ function setupEditorEvents(container) {
 
     container.addEventListener('mousedown', function(e) {
         if (e.target.tagName === 'TD' && e.target.closest('thead')) {
-            const x = e.target.getAttribute('data-x');
-            if (x !== null) {
+            const targetX = parseStrictInt(e.target.getAttribute('data-x'));
+            if (targetX !== null) {
                 const rect = e.target.getBoundingClientRect();
                 const fromRight = rect.right - e.clientX;
                 // 右端15px以内はJSpreadsheetの列リサイズ判定に譲るため除外
@@ -344,7 +433,7 @@ function setupEditorEvents(container) {
                     e.stopPropagation();
 
                     const instance = container.jexcel || jspreadsheetInstance;
-                    instance.orderBy(parseInt(x));
+                    instance.orderBy(targetX);
                     triggerToolbarUpdate(container);
                 }
             }
@@ -353,8 +442,8 @@ function setupEditorEvents(container) {
 
     container.addEventListener('dblclick', function(e) {
         if (e.target.tagName === 'TD' && e.target.closest('thead')) {
-            const x = e.target.getAttribute('data-x');
-            if (x !== null) {
+            const targetX = parseStrictInt(e.target.getAttribute('data-x'));
+            if (targetX !== null) {
                 const rect = e.target.getBoundingClientRect();
                 const fromRight = rect.right - e.clientX;
                 const instance = container.jexcel || jspreadsheetInstance;
@@ -364,14 +453,13 @@ function setupEditorEvents(container) {
                     e.preventDefault();
                     e.stopPropagation();
 
-                    const targetX = parseInt(x);
                     let colsToFit = [targetX];
 
                     // 複数列や全選択が行われているかチェック
                     const selection = instance.selectedCell;
                     if (selection) {
-                        const selMinX = Math.min(parseInt(selection[0]), parseInt(selection[2]));
-                        const selMaxX = Math.max(parseInt(selection[0]), parseInt(selection[2]));
+                        const selMinX = Math.min(parseInt(selection[0], 10), parseInt(selection[2], 10));
+                        const selMaxX = Math.max(parseInt(selection[0], 10), parseInt(selection[2], 10));
 
                         // クリックした列が選択範囲内なら、選択範囲すべての列をフィットさせる
                         if (targetX >= selMinX && targetX <= selMaxX) {
@@ -407,11 +495,12 @@ function setupEditorEvents(container) {
                 }
 
                 // それ以外の場所をダブルクリックした場合は列名変更
-                const currentTitle = instance.getHeader(parseInt(x));
+                const currentTitle = instance.getHeader(targetX);
 
                 showPrompt("列名の変更", "新しい列名を入力してください:", currentTitle, (newTitle) => {
-                    if (newTitle !== undefined && newTitle !== null && newTitle.trim() !== '') {
-                        instance.setHeader(parseInt(x), newTitle.trim());
+                    const sanitized = sanitizeColumnTitle(newTitle);
+                    if (newTitle !== undefined && newTitle !== null && sanitized !== '') {
+                        instance.setHeader(targetX, sanitized);
                         triggerToolbarUpdate(container);
                     }
                 });
@@ -421,9 +510,13 @@ function setupEditorEvents(container) {
 }
 
 // ==========================================
-// JSpreadsheet CE v4 のソートUndo/Redoバグ修正パッチ
+// JSpreadsheet CE v4 のソートUndo/Redoバグ修正および防御的パッチ
 // ==========================================
 function applyJSpreadsheetPatches(instance) {
+    // 多層防御: 数式評価および組み込みCSVダウンロードを確実に無効化
+    instance.executeFormula = (expression) => expression;
+    instance.download = () => {};
+
     const originalSetHistory = instance.setHistory;
     instance.setHistory = function(changes) {
         if (changes && changes.action === 'orderBy') {
@@ -455,7 +548,11 @@ function applyJSpreadsheetPatches(instance) {
                 for (let i = 0; i < this.headers.length; i++) {
                     this.headers[i].classList.remove('arrow-up', 'arrow-down');
                 }
-                if (action.previousSortColumn !== null && action.previousSortColumn !== undefined) {
+                if (
+                    action.previousSortColumn !== null &&
+                    action.previousSortColumn !== undefined &&
+                    this.headers[action.previousSortColumn]
+                ) {
                     const cls = action.previousSortDirection === 0 ? 'arrow-down' : 'arrow-up';
                     this.headers[action.previousSortColumn].classList.add(cls);
                 }
@@ -474,8 +571,10 @@ function applyJSpreadsheetPatches(instance) {
                 for (let i = 0; i < this.headers.length; i++) {
                     this.headers[i].classList.remove('arrow-up', 'arrow-down');
                 }
-                const cls = action.order === 0 ? 'arrow-down' : 'arrow-up';
-                this.headers[action.column].classList.add(cls);
+                if (this.headers[action.column]) {
+                    const cls = action.order === 0 ? 'arrow-down' : 'arrow-up';
+                    this.headers[action.column].classList.add(cls);
+                }
             }
         }
     };
@@ -487,7 +586,7 @@ function applyJSpreadsheetPatches(instance) {
 export function initEditor(container, tableData, originalFields) {
     if (jspreadsheetInstance) {
         jspreadsheetInstance.destroy();
-        container.innerHTML = '';
+        container.replaceChildren();
     }
 
     formulaBarInput = document.getElementById('formulaBar');
@@ -526,7 +625,7 @@ export function initEditor(container, tableData, originalFields) {
     if (formulaBarInput) {
         formulaBarInput.disabled = true;
         formulaBarInput.value = '';
-        if (selectedCellLabel) selectedCellLabel.innerText = '—';
+        if (selectedCellLabel) selectedCellLabel.textContent = '—';
 
         let editingCellX = null;
         let editingCellY = null;
@@ -605,11 +704,16 @@ export function destroyEditor(container) {
         jspreadsheetInstance.destroy();
         jspreadsheetInstance = null;
     }
-    container.innerHTML = '';
+    container.replaceChildren();
+    currentCellX = null;
+    currentCellY = null;
     if (formulaBarInput) {
         formulaBarInput.disabled = true;
         formulaBarInput.value = '';
-        if (selectedCellLabel) selectedCellLabel.innerText = '—';
+        formulaBarInput.onfocus = null;
+        formulaBarInput.onkeydown = null;
+        formulaBarInput.onblur = null;
+        if (selectedCellLabel) selectedCellLabel.textContent = '—';
     }
     const undoBtn = document.getElementById('undoBtn');
     const redoBtn = document.getElementById('redoBtn');

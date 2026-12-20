@@ -14,21 +14,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="DBF Editor">
-    <script>
-        (function () {
-            try {
-                var savedTheme = localStorage.getItem('dbf-editor-theme') || 'light';
-                var theme = savedTheme === 'dark' ? 'dark' : 'light';
-                document.documentElement.dataset.theme = theme;
-                var meta = document.getElementById('themeColorMeta');
-                if (meta) {
-                    meta.setAttribute('content', theme === 'dark' ? '#111827' : '#ffffff');
-                }
-            } catch (e) {
-                document.documentElement.dataset.theme = 'light';
-            }
-        })();
-    </script>
+    <meta name="referrer" content="no-referrer">
+    <script src="./theme-init.js"></script>
     <link rel="stylesheet" href="/src/style.css">
 </head>
 <body class="h-screen w-screen flex flex-col antialiased selection:bg-blue-500/20">
